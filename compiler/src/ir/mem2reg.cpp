@@ -85,12 +85,6 @@ namespace rx::ir {
                     }
 
                     inst.callee = resolveReplacement(inst.callee, replacements);
-
-                    for (IRPhiIncoming& incoming : inst.incoming) {
-                        incoming.value = resolveReplacement(
-                            incoming.value, replacements
-                        );
-                    }
                 }
             }
         }
@@ -222,6 +216,29 @@ namespace rx::ir {
                 }
             }
 
+            // Phi incoming 和分支条件属于控制流相关使用，第一版不处理。
+            std::unordered_set<ValueId> control_flow_uses;
+
+            for (const IRBasicBlock& block : function.blocks) {
+                for (const IRInstruction& inst : block.instructions) {
+                    if (inst.opcode == IROpcode::Phi) {
+                        for (const IRPhiIncoming& incoming : inst.incoming) {
+                            if (incoming.value.kind == IRValueKind::Temporary) {
+                                control_flow_uses.insert(incoming.value.id);
+                            }
+                        }
+                    }
+                    else if (inst.opcode == IROpcode::Br ||
+                             inst.opcode == IROpcode::CondBr) {
+                        for (const IRValue& operand : inst.operands) {
+                            if (operand.kind == IRValueKind::Temporary) {
+                                control_flow_uses.insert(operand.id);
+                            }
+                        }
+                    }
+                }
+            }
+
             std::vector<ValueId> promotable;
 
             // 检查每次读取前是否已经在本基本块中写入。
@@ -237,6 +254,18 @@ namespace rx::ir {
                 bool has_store = false;
 
                 for (const MemoryAccess& access : info.accesses) {
+                    if (access.kind == AccessKind::Load) {
+                        const IRInstruction& load =
+                            function.blocks[access.block_index].instructions[
+                                access.instruction_index
+                            ];
+
+                        if (control_flow_uses.count(load.result.id) != 0) {
+                            info.eligible = false;
+                            break;
+                        }
+                    }
+
                     if (access.instruction_index <= info.instruction_index) {
                         info.eligible = false;
                         break;

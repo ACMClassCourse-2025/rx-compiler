@@ -267,6 +267,109 @@ void testLoadBeforeStoreIsPreserved() {
     );
 }
 
+
+void testBranchConditionUseIsPreserved() {
+    IRModule module;
+    IRFunction function;
+    function.name = "branch_condition";
+
+    IRBasicBlock entry;
+    entry.id = 0;
+    entry.name = "entry";
+
+    IRBasicBlock yes;
+    yes.id = 1;
+    yes.name = "yes";
+
+    IRBasicBlock no;
+    no.id = 2;
+    no.name = "no";
+
+    IRValue slot = temporary(0, pointerType());
+    IRValue condition = temporary(1, integerType(1));
+
+    entry.instructions.push_back(makeAlloca(slot, integerType(1)));
+    entry.instructions.push_back(makeStore(integerConstant(1, 1), slot));
+    entry.instructions.push_back(makeLoad(condition, slot));
+
+    IRInstruction branch;
+    branch.opcode = IROpcode::CondBr;
+    branch.operands = {condition};
+    branch.targets = {1, 2};
+    entry.instructions.push_back(branch);
+
+    IRInstruction yes_ret;
+    yes_ret.opcode = IROpcode::Ret;
+    yes.instructions.push_back(yes_ret);
+
+    IRInstruction no_ret;
+    no_ret.opcode = IROpcode::Ret;
+    no.instructions.push_back(no_ret);
+
+    function.blocks = {entry, yes, no};
+    module.functions.push_back(function);
+
+    promoteSafeAllocas(module);
+
+    expect(
+        module.functions[0].blocks[0].instructions.size() == 4,
+        "a value used directly by a conditional branch should not be promoted"
+    );
+}
+
+void testPhiIncomingUseIsPreserved() {
+    IRModule module;
+    IRFunction function;
+    function.name = "phi_incoming";
+
+    IRBasicBlock entry;
+    entry.id = 0;
+    entry.name = "entry";
+
+    IRBasicBlock merge;
+    merge.id = 1;
+    merge.name = "merge";
+
+    IRValue slot = temporary(0, pointerType());
+    IRValue loaded = temporary(1, integerType());
+    IRValue phi_value = temporary(2, integerType());
+
+    entry.instructions.push_back(makeAlloca(slot, integerType()));
+    entry.instructions.push_back(makeStore(integerConstant(10), slot));
+    entry.instructions.push_back(makeLoad(loaded, slot));
+
+    IRInstruction branch;
+    branch.opcode = IROpcode::Br;
+    branch.targets = {1};
+    entry.instructions.push_back(branch);
+
+    IRInstruction phi;
+    phi.opcode = IROpcode::Phi;
+    phi.has_result = true;
+    phi.result = phi_value;
+    phi.incoming = {{loaded, 0}};
+    merge.instructions.push_back(phi);
+
+    IRInstruction ret;
+    ret.opcode = IROpcode::Ret;
+    ret.operands = {phi_value};
+    merge.instructions.push_back(ret);
+
+    function.blocks = {entry, merge};
+    module.functions.push_back(function);
+
+    promoteSafeAllocas(module);
+
+    expect(
+        module.functions[0].blocks[0].instructions.size() == 4,
+        "a load used by a phi incoming should not be promoted"
+    );
+    expect(
+        module.functions[0].blocks[1].instructions[0].incoming[0].value.id == loaded.id,
+        "phi incoming should remain unchanged"
+    );
+}
+
 } // namespace
 
 int main() {
@@ -275,5 +378,7 @@ int main() {
     testCrossBlockAccessIsPreserved();
     testEscapingAddressIsPreserved();
     testLoadBeforeStoreIsPreserved();
+    testBranchConditionUseIsPreserved();
+    testPhiIncomingUseIsPreserved();
     return 0;
 }

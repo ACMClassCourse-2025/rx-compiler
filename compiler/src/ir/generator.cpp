@@ -1,4 +1,5 @@
 #include "rx/ir/generator.hpp"
+#include "rx/ir/mem2reg.hpp"
 #include "rx/ir/runtime.hpp"
 #include <stdexcept>
 
@@ -15,6 +16,9 @@ namespace rx::ir{
         collectDeclarations(program);
 
         generateFunctions(program);
+
+        // 提升不涉及跨基本块合并的简单局部变量。
+        promoteSafeAllocas(module_);
 
         return module_;
     }

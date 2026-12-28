@@ -114,5 +114,4 @@ if(BUILD_TESTING)
         NAME semantic_first_pass_test
         COMMAND semantic_first_pass_test
     )
-
 endif()

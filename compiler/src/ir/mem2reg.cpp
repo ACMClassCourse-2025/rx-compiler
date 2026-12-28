@@ -50,6 +50,11 @@ namespace rx::ir {
             IRValue value,
             const std::unordered_map<ValueId, IRValue>& replacements
         ) {
+            if (value.kind != IRValueKind::Temporary ||
+                replacements.find(value.id) == replacements.end()) {
+                return value;
+            }
+
             std::unordered_set<ValueId> visited;
 
             while (value.kind == IRValueKind::Temporary) {
@@ -165,6 +170,7 @@ namespace rx::ir {
 
                         if (kind == AccessKind::Load) {
                             if (!inst.has_result ||
+                                inst.result.kind != IRValueKind::Temporary ||
                                 !hasSameScalarType(inst.result.type, info.value_type)) {
                                 info.eligible = false;
                                 return;

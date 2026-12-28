@@ -13,3 +13,12 @@ __pycache__/
 # Local files
 dev/
 *.local.*
+
+# Root-level build outputs from REIMU, CMake and LLVM
+/build/
+/cmake-build-*/
+*.bc
+*.profraw
+*.profdata
+
+# compiler/build/generated/ is intentionally tracked: it contains ANTLR C++ sources.

@@ -1,5 +1,4 @@
 #include "rx/ir/generator.hpp"
-#include "rx/ir/mem2reg.hpp"
 #include "rx/ir/runtime.hpp"
 #include <stdexcept>
 
@@ -16,9 +15,6 @@ namespace rx::ir{
         collectDeclarations(program);
 
         generateFunctions(program);
-
-        // 提升不涉及跨基本块合并的简单局部变量。
-        promoteSafeAllocas(module_);
 
         return module_;
     }
@@ -811,12 +807,21 @@ namespace rx::ir{
         if (info_.symbols.hasBinding(expr.node_id)) {
             semantic::BindingId binding_id = info_.symbols.getBindingId(expr.node_id);
 
-            // 根据 BindingId 获取变量存储位置
-            const semantic::Type& type = info_.symbols.getBinding(binding_id).type;
-            if (type.isUnit()) return IRResult();
-            const IRPlace& place = context.locals.at(binding_id);
+            // 优先读取直接保存在 SSA 表中的不可变标量。
+            const semantic::BindingInfo& binding =
+                info_.symbols.getBinding(binding_id);
+            if (binding.type.isUnit()) return IRResult();
 
-            // 读取变量的值
+            auto ssa = context.ssa_locals.find(binding_id);
+            if (ssa != context.ssa_locals.end()) {
+                IRResult result;
+                result.has_value = true;
+                result.value = ssa->second;
+                return result;
+            }
+
+            // 其他变量仍然从原有存储位置读取。
+            const IRPlace& place = context.locals.at(binding_id);
             return emitRead(place, context);
         }
 
@@ -855,8 +860,9 @@ namespace rx::ir{
         // 获取变量 BindingId
         semantic::BindingId binding_id = info_.symbols.getBindingId(statement.node_id);
 
-        // 获取变量类型
-        const semantic::Type& variable_type = info_.symbols.getBinding(binding_id).type;
+        // 获取变量类型和可变性
+        const semantic::BindingInfo& binding = info_.symbols.getBinding(binding_id);
+        const semantic::Type& variable_type = binding.type;
 
         IRType type = lowerType(variable_type);
 
@@ -877,7 +883,20 @@ namespace rx::ir{
 
         if (type.kind == IRTypeKind::Void) return IRResult();
 
-        // 分配变量存储空间
+        // 不可变标量直接记录 SSA 值，不分配局部变量存储空间。
+        bool is_scalar = variable_type.isInteger() ||
+            variable_type.isBool() ||
+            variable_type.isReference();
+
+        if (statement.initializer &&
+            !binding.mutable_binding &&
+            is_scalar &&
+            initializer.has_value) {
+            context.ssa_locals[binding_id] = initializer.value;
+            return IRResult();
+        }
+
+        // 可变变量、聚合类型和无初始化变量继续使用原来的存储方式。
         IRValue address = context.builder.createAlloca(type);
 
         IRPlace place;
@@ -1369,6 +1388,21 @@ namespace rx::ir{
         // 普通变量
         if (expr.category == ast::NodeKind::PathExpr) {
             semantic::BindingId binding_id = info_.symbols.getBindingId(expr.node_id);
+
+            // SSA 变量只有在真正需要地址时才分配内存。
+            if (context.locals.find(binding_id) == context.locals.end()) {
+                auto ssa = context.ssa_locals.find(binding_id);
+                if (ssa != context.ssa_locals.end()) {
+                    IRPlace place;
+                    place.type = lowerType(
+                        info_.symbols.getBinding(binding_id).type
+                    );
+                    place.address = context.builder.createAlloca(place.type);
+                    context.builder.createStore(ssa->second, place.address);
+                    context.locals[binding_id] = place;
+                }
+            }
+
             result.place = context.locals.at(binding_id);
             result.has_place = true;
             return result;

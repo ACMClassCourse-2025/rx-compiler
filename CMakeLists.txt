@@ -67,7 +67,6 @@ add_library(rx_compiler STATIC
     compiler/src/semantic/scope.cpp
     compiler/src/semantic/type.cpp
     compiler/src/ir/builder.cpp
-    compiler/src/ir/mem2reg.cpp
     compiler/src/ir/generator.cpp
     compiler/src/ir/printer.cpp
     compiler/src/codegen/codegen.cpp
@@ -116,13 +115,4 @@ if(BUILD_TESTING)
         COMMAND semantic_first_pass_test
     )
 
-    add_executable(simple_mem2reg_test
-        compiler/tests/simple_mem2reg_test.cpp
-    )
-    target_link_libraries(simple_mem2reg_test PRIVATE rx::compiler)
-
-    add_test(
-        NAME simple_mem2reg_test
-        COMMAND simple_mem2reg_test
-    )
 endif()

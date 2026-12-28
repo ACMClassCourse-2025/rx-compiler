@@ -44,6 +44,9 @@ namespace rx::ir {//翻译过程的中间信息
         // 局部变量存储位置表
         std::unordered_map<semantic::BindingId, IRPlace> locals;
 
+        // 直接由 SSA 值表示的不可变标量局部变量
+        std::unordered_map<semantic::BindingId, IRValue> ssa_locals;
+
         // 当前嵌套循环
         std::vector<LoopFrame> loops;
 
